@@ -1,0 +1,37 @@
+# 一次性測試用：推送 .github/test-trigger.txt 時，真的發一則 12/20 的限動到 FB + IG，
+# 並把結果寫進 publish/test-run.log。測完會整個刪掉。
+name: test-publish
+
+on:
+  push:
+    paths:
+      - ".github/test-trigger.txt"
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: 真發測試（FB + IG）
+        env:
+          META_PAGE_TOKEN: ${{ secrets.META_PAGE_TOKEN }}
+          FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
+          IG_USER_ID: ${{ secrets.IG_USER_ID }}
+          STORIES_DIR: stories
+        run: |
+          set -o pipefail
+          node publish/publish-stories.js --check-url --publish --ignore-start --date 2026-12-20 2>&1 | tee publish/test-run.log
+      - name: 存回結果
+        if: always()
+        run: |
+          git config user.name "daily-story-bot"
+          git config user.email "daily-story-bot@users.noreply.github.com"
+          git add publish/posted.json publish/test-run.log || true
+          git diff --cached --quiet || (git commit -m "test-publish result" && git pull --rebase -q && git push)
