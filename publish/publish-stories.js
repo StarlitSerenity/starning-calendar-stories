@@ -91,6 +91,8 @@ async function preflight(platforms) {
     if (platforms.includes("fb") && FB_PAGE_ID) {
       const r = await graph("GET", FB_PAGE_ID, { fields: "name", access_token: META_PAGE_TOKEN });
       console.log(`自檢 FB　✓ 粉專「${r.name}」token 有效`);
+      const me = await graph("GET", "me", { fields: "id", access_token: META_PAGE_TOKEN });
+      console.log(`自檢 FB　token 類型：${me.id === FB_PAGE_ID ? "粉專 token" : "使用者 token（發 FB 時會自動換成粉專 token）"}`);
     }
     if (platforms.includes("ig") && IG_USER_ID) {
       const r = await graph("GET", IG_USER_ID, { fields: "username", access_token: META_PAGE_TOKEN });
@@ -123,16 +125,29 @@ async function postIgStory(imageUrl) {
 }
 
 // ── FB 粉絲團限動：先上傳（不公開）→ photo_stories ─────────────
-async function postFbStory(imageUrl) {
+/** FB 要「以粉專本人身分」發布。若 Secret 放的是使用者 token，向 Meta 換出這個粉專的 token；本來就是粉專 token 則原樣使用。 */
+async function fbPageToken() {
   const { FB_PAGE_ID, META_PAGE_TOKEN } = process.env;
+  try {
+    const r = await graph("GET", FB_PAGE_ID, { fields: "access_token", access_token: META_PAGE_TOKEN });
+    return r.access_token || META_PAGE_TOKEN;
+  } catch (e) {
+    console.log(`　… 換粉專 token 失敗，改用原 token：${e.message.slice(0, 100)}`);
+    return META_PAGE_TOKEN;
+  }
+}
+
+async function postFbStory(imageUrl) {
+  const { FB_PAGE_ID } = process.env;
+  const token = await fbPageToken();
   const photo = await graph("POST", `${FB_PAGE_ID}/photos`, {
     url: imageUrl,
     published: "false",
-    access_token: META_PAGE_TOKEN,
+    access_token: token,
   });
   const story = await graph("POST", `${FB_PAGE_ID}/photo_stories`, {
     photo_id: photo.id,
-    access_token: META_PAGE_TOKEN,
+    access_token: token,
   });
   return story.post_id || story.id || JSON.stringify(story);
 }
