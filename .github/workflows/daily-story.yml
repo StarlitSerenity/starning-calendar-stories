@@ -5,6 +5,7 @@ name: daily-story
 on:
   schedule:
     - cron: "0 1 * * *"   # UTC 01:00 = 台灣 09:00（GitHub 排程可能晚幾分鐘）
+    - cron: "30 3 * * *"  # UTC 03:30 = 台灣 11:30：補發。早上那次若失敗或被 GitHub 漏掉，這次只補還沒發成功的平台（已發的會略過，不會重複）
   workflow_dispatch:
     inputs:
       publish:
@@ -57,11 +58,13 @@ jobs:
           if [ -n "$DATE_ARG" ]; then ARGS="$ARGS --date $DATE_ARG"; fi
           if [ "$IGNORE_START" = "true" ]; then ARGS="$ARGS --ignore-start"; fi
           if [ -n "$PLATFORM_ARG" ]; then ARGS="$ARGS --platform $PLATFORM_ARG"; fi
-          node publish/publish-stories.js --check-url $ARGS
-      - name: 存回發文紀錄
-        if: ${{ github.event_name == 'schedule' || inputs.publish }}
+          set -o pipefail
+          node publish/publish-stories.js --check-url $ARGS 2>&1 | tee publish/last-run.log
+      - name: 存回發文紀錄與執行結果
+        # 就算上一步失敗也要存：只成功一半（例如 FB 成功、IG 失敗）時，補發才不會重複發 FB
+        if: ${{ always() && (github.event_name == 'schedule' || inputs.publish) }}
         run: |
           git config user.name "daily-story-bot"
           git config user.email "daily-story-bot@users.noreply.github.com"
-          git add publish/posted.json || true
-          git diff --cached --quiet || (git commit -m "posted $(date -u +%F)" && git push)
+          git add publish/posted.json publish/last-run.log || true
+          git diff --cached --quiet || (git commit -m "posted $(date -u +%F)" && git pull --rebase -q && git push)

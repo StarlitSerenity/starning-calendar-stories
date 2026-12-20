@@ -50,18 +50,55 @@ function todayTaipei() {
 const readLog = () => (fs.existsSync(LOG_PATH) ? JSON.parse(fs.readFileSync(LOG_PATH, "utf8")) : {});
 const writeLog = (log) => fs.writeFileSync(LOG_PATH, JSON.stringify(log, null, 2));
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Graph API 呼叫；網路錯誤／5xx／Meta 標示可重試（is_transient）的錯誤自動重試 3 次。 */
 async function graph(method, endpoint, params) {
   const url = `https://graph.facebook.com/${CONFIG.graphVersion}/${endpoint}`;
-  const body = new URLSearchParams(params);
-  const res = await fetch(method === "GET" ? `${url}?${body}` : url, {
-    method,
-    ...(method === "GET" ? {} : { body }),
-  });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok || json.error) {
-    throw new Error(`Graph API ${endpoint} 失敗：${JSON.stringify(json.error || json)}`);
+  let lastErr;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      const body = new URLSearchParams(params);
+      const res = await fetch(method === "GET" ? `${url}?${body}` : url, {
+        method,
+        ...(method === "GET" ? {} : { body }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || json.error) {
+        const err = new Error(`Graph API ${endpoint} 失敗：${JSON.stringify(json.error || json)}`);
+        err.retry = res.status >= 500 || json.error?.is_transient === true;
+        throw err;
+      }
+      return json;
+    } catch (e) {
+      lastErr = e;
+      // 最後的「發布」那一步不重試：萬一第一次其實成功了，重試會變成重複發。
+      const finalStep = /media_publish$|photo_stories$/.test(endpoint);
+      const retryable = !finalStep && e.retry !== false; // 網路例外（沒有 retry 欄位）也重試
+      if (!retryable || attempt === 3) break;
+      console.log(`　… ${endpoint} 第 ${attempt} 次失敗，${attempt * 10} 秒後重試：${e.message.slice(0, 120)}`);
+      await sleep(attempt * 10000);
+    }
   }
-  return json;
+  throw lastErr;
+}
+
+/** 唯讀自檢：只問 Meta「token 還有效嗎、抓得到粉專與 IG 嗎」，不會發任何東西。 */
+async function preflight(platforms) {
+  const { FB_PAGE_ID, IG_USER_ID, META_PAGE_TOKEN } = process.env;
+  if (!META_PAGE_TOKEN) return;
+  try {
+    if (platforms.includes("fb") && FB_PAGE_ID) {
+      const r = await graph("GET", FB_PAGE_ID, { fields: "name", access_token: META_PAGE_TOKEN });
+      console.log(`自檢 FB　✓ 粉專「${r.name}」token 有效`);
+    }
+    if (platforms.includes("ig") && IG_USER_ID) {
+      const r = await graph("GET", IG_USER_ID, { fields: "username", access_token: META_PAGE_TOKEN });
+      console.log(`自檢 IG　✓ @${r.username} 抓得到`);
+    }
+  } catch (e) {
+    console.error(`自檢 ✗ ${e.message}`);
+  }
 }
 
 // ── IG 限動：建立容器 → 等處理完 → 發布 ────────────────────────
@@ -135,6 +172,8 @@ async function main() {
       if (o.publish) process.exit(1);
     }
   }
+
+  await preflight(platforms);
 
   const need = { ig: ["IG_USER_ID", "META_PAGE_TOKEN"], fb: ["FB_PAGE_ID", "META_PAGE_TOKEN"] };
   const log = readLog();
