@@ -1,0 +1,9 @@
+日期　2026-12-20（台灣時區）　模式　★ 真的發布
+本機圖　/home/runner/work/starning-calendar-stories/starning-calendar-stories/stories/2026-12-20.png  ✓
+公開網址　https://starlitserenity.github.io/starning-calendar-stories/stories/2026-12-20.png
+自動發布起始日　2026-12-21（2026-12-20 早於起始日）　→ 已加 --ignore-start，視為測試
+網址檢查　HTTP 200 image/png
+自檢 FB　✓ 粉專「星寧紫微」token 有效
+自檢 IG　✓ @starlitserenity2025 抓得到
+✓ IG 限動　已發布（18113560289241804）
+✗ FB 限動　Graph API 703106536222894/photos 失敗：{"message":"(#200) Unpublished posts must be posted to a page as the page itself.","type":"OAuthException","code":200,"fbtrace_id":"A73oDBAz3S-N1sLNOz_95XN"}
